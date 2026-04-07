@@ -2,6 +2,7 @@ import type {
   AddOnGroup,
   MenuCategory,
   MenuItem,
+  OpeningHours,
   PromoBanner,
   RatingReview,
   Restaurant,
@@ -17,8 +18,87 @@ const defaultOpeningHours = {
   thursday: { isOpen: true, open: "09:00", close: "23:00" },
   friday: { isOpen: true, open: "10:30", close: "23:59" },
   saturday: { isOpen: true, open: "10:30", close: "23:59" },
-  sunday: { isOpen: true, open: "09:00", close: "22:30" },
+  sunday: { isOpen: false, open: "09:00", close: "22:30" },
 } as const;
+
+type RestaurantSeed = Omit<Restaurant, "isOpen" | "ratingAverage" | "ratingCount"> & {
+  forceClosed?: boolean;
+  ratingSummary?: {
+    average: number;
+    count: number;
+  };
+};
+
+function timeToMinutes(value: string) {
+  const [hours, minutes] = value.split(":").map(Number);
+
+  return hours * 60 + minutes;
+}
+
+function getRestaurantOpenState(
+  openingHours: OpeningHours,
+  referenceDate: Date,
+  forceClosed = false,
+) {
+  if (forceClosed) {
+    return false;
+  }
+
+  const weekdayOrder = [
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+  ] as const;
+  const schedule = openingHours[weekdayOrder[referenceDate.getDay()]];
+
+  if (!schedule?.isOpen) {
+    return false;
+  }
+
+  const currentMinutes =
+    referenceDate.getHours() * 60 + referenceDate.getMinutes();
+  const openingMinutes = timeToMinutes(schedule.open);
+  const closingMinutes = timeToMinutes(schedule.close);
+
+  if (closingMinutes <= openingMinutes) {
+    return (
+      currentMinutes >= openingMinutes || currentMinutes <= closingMinutes
+    );
+  }
+
+  return currentMinutes >= openingMinutes && currentMinutes <= closingMinutes;
+}
+
+function summarizeRatings(
+  restaurantId: string,
+  fallback?: RestaurantSeed["ratingSummary"],
+) {
+  const restaurantRatings = ratings.filter(
+    (rating) => rating.restaurantId === restaurantId && rating.isVisible,
+  );
+
+  if (!restaurantRatings.length) {
+    return fallback ?? { average: 0, count: 0 };
+  }
+
+  if (fallback && fallback.count >= restaurantRatings.length) {
+    return fallback;
+  }
+
+  const totalScore = restaurantRatings.reduce(
+    (sum, rating) => sum + rating.score,
+    0,
+  );
+
+  return {
+    average: totalScore / restaurantRatings.length,
+    count: restaurantRatings.length,
+  };
+}
 
 export const cuisineHighlights = [
   "All",
@@ -135,7 +215,7 @@ export const offers: RestaurantOffer[] = [
     },
   },
 ];
-export const restaurants: Restaurant[] = [
+const restaurantSeeds: RestaurantSeed[] = [
   {
     id: "restaurant-burger-lab",
     name: "Burger Lab Dhaka",
@@ -146,12 +226,9 @@ export const restaurants: Restaurant[] = [
     description: "Loaded burgers, crispy sides, and seriously photogenic sauces.",
     cuisines: ["Burgers", "Coffee"],
     priceStartsFrom: 149,
-    ratingAverage: 4.8,
-    ratingCount: 1240,
     deliveryFee: 39,
     minimumOrder: 149,
     estimatedDeliveryTimeMinutes: 26,
-    isOpen: true,
     openingHours: defaultOpeningHours,
     address: "Road 11, Dhanmondi, Dhaka",
     serviceAreas: ["Dhanmondi", "Lalmatia", "New Market"],
@@ -163,6 +240,10 @@ export const restaurants: Restaurant[] = [
     isFeatured: true,
     featuredPriority: 1,
     activeOfferIds: ["offer-burger-50", "offer-burger-100"],
+    ratingSummary: {
+      average: 4.8,
+      count: 1240,
+    },
   },
   {
     id: "restaurant-green-bowl",
@@ -174,12 +255,9 @@ export const restaurants: Restaurant[] = [
     description: "Fresh bowls, wraps, and smoothies for light but filling meals.",
     cuisines: ["Healthy", "Desserts"],
     priceStartsFrom: 179,
-    ratingAverage: 4.7,
-    ratingCount: 860,
     deliveryFee: 29,
     minimumOrder: 179,
     estimatedDeliveryTimeMinutes: 22,
-    isOpen: true,
     openingHours: defaultOpeningHours,
     address: "Banani 11, Dhaka",
     serviceAreas: ["Banani", "Gulshan", "Mohakhali"],
@@ -191,6 +269,10 @@ export const restaurants: Restaurant[] = [
     isFeatured: true,
     featuredPriority: 2,
     activeOfferIds: ["offer-bowl-free-delivery"],
+    ratingSummary: {
+      average: 4.7,
+      count: 860,
+    },
   },
   {
     id: "restaurant-kacchi-club",
@@ -202,12 +284,9 @@ export const restaurants: Restaurant[] = [
     description: "Comfort biryani, rich kacchi, and family-size platters for sharing.",
     cuisines: ["Bangla", "Biryani"],
     priceStartsFrom: 189,
-    ratingAverage: 4.6,
-    ratingCount: 2022,
     deliveryFee: 49,
     minimumOrder: 189,
     estimatedDeliveryTimeMinutes: 31,
-    isOpen: true,
     openingHours: {
       ...defaultOpeningHours,
       friday: { isOpen: true, open: "11:30", close: "23:59" },
@@ -222,6 +301,10 @@ export const restaurants: Restaurant[] = [
     isFeatured: false,
     featuredPriority: 5,
     activeOfferIds: ["offer-kacchi-15"],
+    ratingSummary: {
+      average: 4.6,
+      count: 2022,
+    },
   },
   {
     id: "restaurant-mellow-desserts",
@@ -233,12 +316,9 @@ export const restaurants: Restaurant[] = [
     description: "Soft cakes, chilled drinks, and cute late-night sweet boxes.",
     cuisines: ["Desserts", "Coffee"],
     priceStartsFrom: 119,
-    ratingAverage: 4.9,
-    ratingCount: 512,
     deliveryFee: 25,
     minimumOrder: 119,
     estimatedDeliveryTimeMinutes: 18,
-    isOpen: false,
     openingHours: defaultOpeningHours,
     address: "Bashundhara R/A, Dhaka",
     serviceAreas: ["Bashundhara", "Baridhara", "Kuril"],
@@ -250,6 +330,11 @@ export const restaurants: Restaurant[] = [
     isFeatured: false,
     featuredPriority: 6,
     activeOfferIds: [],
+    forceClosed: true,
+    ratingSummary: {
+      average: 4.9,
+      count: 512,
+    },
   },
 ];
 
@@ -702,6 +787,23 @@ export const ratings: RatingReview[] = [
     isReported: false,
   },
 ];
+
+export const restaurants: Restaurant[] = restaurantSeeds.map(
+  ({ forceClosed = false, ratingSummary, ...restaurant }) => {
+    const resolvedRatingSummary = summarizeRatings(restaurant.id, ratingSummary);
+
+    return {
+      ...restaurant,
+      isOpen: getRestaurantOpenState(
+        restaurant.openingHours,
+        new Date(),
+        forceClosed,
+      ),
+      ratingAverage: resolvedRatingSummary.average,
+      ratingCount: resolvedRatingSummary.count,
+    };
+  },
+);
 
 export const demoUser: UserProfile = {
   id: "user-demo",

@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 import { ORDER_UPDATES_CHANNEL_ID } from "@/src/lib/push-notifications";
 import { requestAndSyncPushNotifications } from "@/src/lib/push-registration-actions";
 import { isOrderCancelled } from "@/src/lib/orders";
+import { useProfileStore } from "@/src/store/profile-store";
 import type { Order, OrderStatus } from "@/src/types/models";
 
 type LifecycleEventKey =
@@ -10,9 +11,8 @@ type LifecycleEventKey =
   | "confirmed"
   | "rejected"
   | "preparing"
-  | "rider_assigned"
   | "picked_up"
-  | "on_the_way"
+  | "arriving_soon"
   | "delivered"
   | "cancelled_by_user";
 
@@ -24,9 +24,8 @@ type ScheduledLifecycleEvent = {
 const scheduledLifecycleEvents: ScheduledLifecycleEvent[] = [
   { key: "confirmed", afterMs: 5_000 },
   { key: "preparing", afterMs: 11_000 },
-  { key: "rider_assigned", afterMs: 15_000 },
   { key: "picked_up", afterMs: 18_000 },
-  { key: "on_the_way", afterMs: 22_000 },
+  { key: "arriving_soon", afterMs: 24_000 },
   { key: "delivered", afterMs: 28_000 },
 ];
 
@@ -70,6 +69,7 @@ export async function notifyOrderCancelledByUser(order: Order) {
 
 export async function syncUpcomingLifecycleNotifications(order: Order) {
   if (!shouldManageLifecycleNotifications(order)) {
+    await cancelScheduledLifecycleNotifications(order.id);
     return;
   }
 
@@ -79,6 +79,21 @@ export async function syncUpcomingLifecycleNotifications(order: Order) {
   }
 
   await scheduleUpcomingLifecycleNotifications(order);
+}
+
+export async function cancelAllScheduledLifecycleNotifications() {
+  const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
+
+  await Promise.all(
+    scheduledNotifications
+      .filter((notification) => {
+        const data = notification.content.data as Record<string, unknown> | undefined;
+        return data?.kind === "order_lifecycle";
+      })
+      .map((notification) =>
+        Notifications.cancelScheduledNotificationAsync(notification.identifier),
+      ),
+  );
 }
 
 async function scheduleUpcomingLifecycleNotifications(order: Order) {
@@ -140,7 +155,10 @@ async function ensurePushPermissionForOrderLifecycle() {
 }
 
 function shouldManageLifecycleNotifications(order: Order) {
-  return !order.id.startsWith("order-demo-");
+  return (
+    !order.id.startsWith("order-demo-") &&
+    useProfileStore.getState().orderUpdatesEnabled
+  );
 }
 
 async function cancelScheduledLifecycleNotifications(orderId: string) {
@@ -167,9 +185,8 @@ function buildLifecycleNotificationContent(
   eventKey: LifecycleEventKey,
 ): Notifications.NotificationContentInput {
   const route =
-    eventKey === "rider_assigned" ||
     eventKey === "picked_up" ||
-    eventKey === "on_the_way"
+    eventKey === "arriving_soon"
       ? {
           screen: "order-tracking",
           orderId: order.id,
@@ -219,20 +236,15 @@ function getLifecycleCopy(order: Order, eventKey: LifecycleEventKey) {
         title: "Food is being prepared",
         body: `${order.restaurantName} is preparing your items fresh now.`,
       };
-    case "rider_assigned":
-      return {
-        title: "Rider assigned",
-        body: "A rider is lined up for your order and will head to the restaurant soon.",
-      };
     case "picked_up":
       return {
         title: "Rider picked up your order",
         body: "Your order is now with the rider and live tracking is ready.",
       };
-    case "on_the_way":
+    case "arriving_soon":
       return {
-        title: "Rider is on the way",
-        body: "Your order is moving toward your location now.",
+        title: "Rider is nearly there",
+        body: "Your rider is close to your location. Please stay ready for handoff.",
       };
     case "delivered":
       return {

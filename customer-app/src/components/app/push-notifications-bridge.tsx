@@ -7,6 +7,7 @@ import {
   getNotificationRoute,
   registerForPushNotificationsAsync,
 } from "@/src/lib/push-notifications";
+import { cancelAllScheduledLifecycleNotifications as cancelScheduledOrderNotifications } from "@/src/lib/order-notifications";
 import { useAuthStore } from "@/src/store/auth-store";
 import { useNotificationsStore } from "@/src/store/notifications-store";
 import { useProfileStore } from "@/src/store/profile-store";
@@ -24,6 +25,9 @@ export function PushNotificationsBridge() {
   const setPushTokens = usePushRegistrationStore((state) => state.setPushTokens);
   const setRegistrationError = usePushRegistrationStore(
     (state) => state.setRegistrationError,
+  );
+  const clearRegistrationError = usePushRegistrationStore(
+    (state) => state.clearRegistrationError,
   );
   const upsertRuntimeNotification = useNotificationsStore(
     (state) => state.upsertRuntimeNotification,
@@ -51,6 +55,7 @@ export function PushNotificationsBridge() {
           expoPushToken: result.expoPushToken,
           nativePushToken: result.nativePushToken,
         });
+        clearRegistrationError();
       } else {
         setRegistrationError(result.error);
       }
@@ -58,6 +63,10 @@ export function PushNotificationsBridge() {
 
     if (isAuthenticated && (orderUpdatesEnabled || promoAlertsEnabled)) {
       void syncPushPermissions();
+    }
+
+    if (!orderUpdatesEnabled) {
+      void cancelScheduledOrderNotifications();
     }
 
     const receivedSubscription =
@@ -113,6 +122,7 @@ export function PushNotificationsBridge() {
     setPermissionState,
     setPushTokens,
     setRegistrationError,
+    clearRegistrationError,
     upsertRuntimeNotification,
   ]);
 
